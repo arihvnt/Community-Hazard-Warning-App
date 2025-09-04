@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Community Hazard Reporting</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background-color: #f5f5f5;
+      margin: 0;
+      padding: 0;
+    }
+
+    header {
+      background-color: #00796B;
+      color: #fff;
+      padding: 20px;
+      text-align: center;
+      font-size: 1.5rem;
+      font-weight: bold;
+    }
+
+    .container {
+      display: flex;
+      flex-direction: column;
+      padding: 20px;
+      gap: 20px;
+    }
+
+    /* Layout: map + sidebar */
+    .main-content {
+      display: flex;
+      flex-direction: row;
+      gap: 20px;
+    }
+
+    #map {
+      flex: 2;
+      height: 600px;
+      border-radius: 12px;
+      box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+    }
+
+    #reportList {
+      flex: 1;
+      max-height: 600px;
+      overflow-y: auto;
+      background: #fff;
+      padding: 20px;
+      border-radius: 12px;
+      box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+    }
+
+    .report-item {
+      padding: 10px;
+      border-bottom: 1px solid #ccc;
+      margin-bottom: 10px;
+    }
+
+    .report-item:last-child {
+      border-bottom: none;
+    }
+
+    .report-type {
+      font-weight: bold;
+      color: #00796B;
+    }
+
+    .report-desc {
+      margin-top: 5px;
+      font-size: 0.95rem;
+    }
+
+    form {
+      background: #fff;
+      padding: 20px;
+      border-radius: 12px;
+      box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+      display: flex;
+      flex-direction: column;
+      gap: 15px;
+      width: 300px;
+      margin-bottom: 20px;
+    }
+
+    input, select, button {
+      padding: 10px;
+      border-radius: 8px;
+      border: 1px solid #ccc;
+      font-size: 1rem;
+    }
+
+    button {
+      background-color: #00796B;
+      color: #fff;
+      border: none;
+      cursor: pointer;
+      transition: 0.2s;
+    }
+
+    button:hover {
+      background-color: #004D40;
+    }
+  </style>
+</head>
+<body>
+
+  <header>Community Hazard Reporting</header>
+
+  <div class="container">
+    <!-- Form -->
+    <form id="hazardForm">
+      <label for="type">Hazard Type:</label>
+      <select id="type" required>
+        <option value="">Select type</option>
+        <option value="Pothole">Pothole</option>
+        <option value="Litter">Litter</option>
+        <option value="Blocked Drain">Blocked Drain</option>
+      </select>
+
+      <label for="desc">Description:</label>
+      <input type="text" id="desc" placeholder="Short description" required>
+
+      <label for="photo">Photo (optional):</label>
+      <input type="file" id="photo">
+
+      <button type="submit">Submit Report</button>
+    </form>
+
+    <!-- Map + Sidebar -->
+    <div class="main-content">
+      <div id="map"></div>
+      <div id="reportList">
+        <h2>Recent Hazard Reports</h2>
+      </div>
+    </div>
+  </div>
+
+  <!-- Leaflet JS -->
+  <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+
+  <!-- Firebase SDK + Firestore integration -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.6.0/firebase-app.js";
+    import { getFirestore, collection, addDoc, serverTimestamp, getDocs } from "https://www.gstatic.com/firebasejs/10.6.0/firebase-firestore.js";
+
+    // Firebase config
+    const firebaseConfig = {
+      apiKey: "AIzaSyBvOm4hYYg9nXaL7IJcGSYVcE5wlVWUr6Q",
+      authDomain: "community-hazard-app.firebaseapp.com",
+      projectId: "community-hazard-app",
+      storageBucket: "community-hazard-app.firebasestorage.app",
+      messagingSenderId: "692818973323",
+      appId: "1:692818973323:web:104cb815bb4294f55d7a8e",
+      measurementId: "G-8YL6YV1YGD"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getFirestore(app);
+
+    // Initialize map
+    const map = L.map('map').setView([20.5937, 78.9629], 5);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '&copy; OpenStreetMap contributors'
+    }).addTo(map);
+
+    let selectedLat = null;
+    let selectedLng = null;
+    let tempMarker = null;
+
+    // Click map to select location
+    map.on('click', function(e) {
+      selectedLat = e.latlng.lat;
+      selectedLng = e.latlng.lng;
+
+      if (tempMarker) map.removeLayer(tempMarker);
+
+      tempMarker = L.marker([selectedLat, selectedLng]).addTo(map)
+                   .bindPopup("Selected Location")
+                   .openPopup();
+    });
+
+    // Handle form submission
+    document.getElementById('hazardForm').addEventListener('submit', async function(e) {
+      e.preventDefault();
+
+      const type = document.getElementById('type').value;
+      const desc = document.getElementById('desc').value;
+
+      if (selectedLat === null || selectedLng === null) {
+        alert("Please click on the map to select the hazard location!");
+        return;
+      }
+
+      try {
+        await addDoc(collection(db, "reports"), {
+          type: type,
+          description: desc,
+          latitude: selectedLat,
+          longitude: selectedLng,
+          timestamp: serverTimestamp()
+        });
+
+        alert("Report submitted successfully!");
+        document.getElementById('hazardForm').reset();
+
+        if (tempMarker) {
+          map.removeLayer(tempMarker);
+          tempMarker = null;
+          selectedLat = null;
+          selectedLng = null;
+        }
+
+        loadReports(); // Refresh map and sidebar
+      } catch (err) {
+        console.error(err);
+        alert("Error submitting report.");
+      }
+    });
+
+    // Load all reports on map and sidebar
+    async function loadReports() {
+      const snapshot = await getDocs(collection(db, "reports"));
+      const reportListDiv = document.getElementById("reportList");
+      reportListDiv.innerHTML = "<h2>Recent Hazard Reports</h2>";
+
+      snapshot.forEach(doc => {
+        const data = doc.data();
+
+        // Map marker
+        if (data.latitude && data.longitude) {
+          L.marker([data.latitude, data.longitude])
+            .addTo(map)
+            .bindPopup(`<b>${data.type}</b><br>${data.description}`);
+        }
+
+        // Sidebar item
+        const reportItem = document.createElement("div");
+        reportItem.className = "report-item";
+        reportItem.innerHTML = `
+          <div class="report-type">${data.type}</div>
+          <div class="report-desc">${data.description}</div>
+          <div class="report-coords"><small>${data.latitude.toFixed(4)}, ${data.longitude.toFixed(4)}</small></div>
+        `;
+        reportListDiv.appendChild(reportItem);
+      });
+    }
+
+    // Initial load
+    loadReports();
+  </script>
+
+</body>
+</html>
+
